@@ -53,3 +53,6 @@ dist/
 
 # tanstack
 .tanstack
+
+# claude code (local dev tooling, e.g. launch.json)
+.claude
