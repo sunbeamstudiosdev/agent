@@ -56,3 +56,9 @@ dist/
 
 # claude code (local dev tooling, e.g. launch.json)
 .claude
+
+# cloudflare / opennext
+.open-next
+.dev.vars
+.wrangler
+cloudflare-env.d.ts
