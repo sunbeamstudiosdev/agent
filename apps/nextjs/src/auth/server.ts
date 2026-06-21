@@ -20,16 +20,13 @@ interface EmailBinding {
   }): Promise<unknown>;
 }
 
+const productionUrl = "https://sunbeamstudios.dev";
 const baseUrl =
-  env.VERCEL_ENV === "production"
-    ? `https://${env.VERCEL_PROJECT_PRODUCTION_URL}`
-    : env.VERCEL_ENV === "preview"
-      ? `https://${env.VERCEL_URL}`
-      : "http://localhost:3000";
+  env.NODE_ENV === "production" ? productionUrl : "http://localhost:3000";
 
 export const auth = initAuth({
   baseUrl,
-  productionUrl: `https://${env.VERCEL_PROJECT_PRODUCTION_URL ?? "turbo.t3.gg"}`,
+  productionUrl,
   secret: env.AUTH_SECRET,
   sendMagicLink: async ({ email, url }) => {
     // In dev we just log the link (no email setup needed). In production we send
