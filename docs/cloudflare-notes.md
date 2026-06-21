@@ -106,3 +106,61 @@ need `CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE` pointed at a rea
 Postgres. This repo's `preview`/`deploy` scripts reuse `POSTGRES_URL` for that.
 In production the deployed Worker uses the real Hyperdrive config (Neon connection
 stored encrypted on Cloudflare) — no local string involved.
+
+## Secrets & production deploy — the big lesson
+
+**The golden rule:** real secrets must **never** be present in the *build*
+environment, because build tools bake the environment into the output artifact.
+Production secrets belong in the platform's **secret store**, injected at
+**runtime** — not in `.env`, not in the bundle.
+
+### How secrets leak (the trap we hit)
+
+OpenNext snapshots the build-time env into `.open-next/cloudflare/next-env.mjs`
+inside the Worker. Building with the real `.env` loaded (`pnpm with-env`) baked
+the **real Neon password and `AUTH_SECRET`** straight into the deployed bundle.
+
+### The fix (two parts)
+
+1. **Build with placeholders**, not real secrets, so `next-env.mjs` is harmless.
+   In this repo the `deploy`/`upload` scripts export fake `POSTGRES_URL` /
+   `AUTH_SECRET` for the build. (`preview` still uses real `.env` — it's local-only.)
+2. **Set real secrets at runtime** via Cloudflare's secret store:
+   ```bash
+   cd apps/nextjs && npx wrangler secret put AUTH_SECRET
+   ```
+
+### Runtime precedence (why this works)
+
+The Worker's `init.js` does, in order:
+```js
+process.env[key] = value;                    // Cloudflare runtime secrets/vars FIRST
+process.env[key] ??= nextEnvVars[mode][key]; // baked values only fill GAPS (??=)
+```
+So **runtime secrets win**; baked placeholders are only fallbacks. Verify a
+framework's behavior by reading its output, don't guess.
+
+### Where each secret actually lives (this app)
+
+| Secret | Lives in | In the bundle? |
+|--------|----------|----------------|
+| `AUTH_SECRET` | Cloudflare secret store (runtime) | placeholder only |
+| DB credentials | Hyperdrive config (encrypted) + Neon | no (placeholder URL) |
+
+`POSTGRES_URL` isn't a runtime secret in prod — the placeholder satisfies the
+schema's URL check and the real connection comes from the Hyperdrive binding.
+
+### Rotation is a chain, not a button
+
+When a DB credential leaks, it lives in several places — update them **in order**:
+
+```bash
+# 1. Rotate in Neon (dashboard → branch → Roles → reset password)
+# 2. Update the Hyperdrive config (uses the HEX id, not the name)
+npx wrangler hyperdrive update <hex-id> --connection-string="<new DIRECT url>"
+# 3. Update local files: .env  and  apps/nextjs/.dev.vars
+# 4. Rebuild/redeploy if needed
+```
+
+Rotate on a genuine **exposure event** (secret in git, a deployed artifact, a
+public paste) — not on every session. A secret in a local gitignored file is fine.
