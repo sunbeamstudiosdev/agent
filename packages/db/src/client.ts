@@ -1,3 +1,4 @@
+import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 
@@ -6,16 +7,25 @@ import * as schema from "./schema";
 /**
  * Resolve the Postgres connection string at *call time*, never at import time.
  *
- * On a traditional Node server, process.env is populated at startup, so reading
- * it during import is fine. On Cloudflare Workers there is no import-time env:
- * secrets and resources (e.g. a Hyperdrive binding) are handed to your code
- * per-request. Reading the connection string inside a function that only runs on
- * first DB use means the same code works in both worlds.
+ * On Cloudflare Workers, prefer the Hyperdrive binding's connection string: it
+ * points at Hyperdrive's edge connection pool rather than directly at Neon, which
+ * is what fixes the connection timeout we hit talking to Postgres straight from
+ * the edge. getCloudflareContext() only works inside a request handler — which is
+ * fine, because the lazy proxy below means this runs on first DB *use*, not at
+ * import.
  *
- * Stage 4 (Hyperdrive) will extend this to prefer env.HYPERDRIVE.connectionString
- * from the Cloudflare request context when running on Workers.
+ * Everywhere else (local `next dev`, plain Node) we fall back to POSTGRES_URL.
  */
 function getConnectionString(): string {
+  try {
+    const { env } = getCloudflareContext();
+    const hyperdrive = (env as { HYPERDRIVE?: { connectionString?: string } })
+      .HYPERDRIVE;
+    if (hyperdrive?.connectionString) return hyperdrive.connectionString;
+  } catch {
+    // Not running on Workers — fall through to the env var.
+  }
+
   const url = process.env.POSTGRES_URL;
   if (!url) throw new Error("Missing POSTGRES_URL");
   return url;
