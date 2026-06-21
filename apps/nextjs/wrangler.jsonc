@@ -20,5 +20,7 @@
       "binding": "HYPERDRIVE",
       "id": "6eb222770fd043748725a4358f68d911"
     }
-  ]
+  ],
+  // Cloudflare Email Sending — env.EMAIL.send(...) delivers magic-link mail.
+  "send_email": [{ "name": "EMAIL" }]
 }
